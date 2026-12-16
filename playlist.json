@@ -1,0 +1,8 @@
+{
+  "items": [
+    { "type": "youtube", "id": "nnsSUqgkDwU", "title": "範例：Google 廣告 Parisian Love" },
+    { "type": "youtube", "id": "nCgQDjiotG0", "title": "範例：Chrome 速度測試" },
+    { "type": "file", "src": "videos/sample.mp4", "title": "範例：影片檔" },
+    { "type": "youtube", "id": "fq4N0hgOWzU", "title": "範例：Flutter 介紹" }
+  ]
+}

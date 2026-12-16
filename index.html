@@ -1,0 +1,1329 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0e">
+<title>影片輪播</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0b0e;
+    --surface: #141419;
+    --surface-2: #1d1d24;
+    --surface-3: #272730;
+    --line: #2b2b34;
+    --text: #ededf2;
+    --muted: #a3a3ae;
+    --accent: #f2b85c;
+    --accent-ink: #1b1305;
+    --warn: #ffb3a3;
+    --radius: 12px;
+    --bar: 56px;
+    --pad: 24px;
+    --gap: 24px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Heiti TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- 版面 ---------- */
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: var(--gap);
+    padding: var(--pad);
+    height: 100vh;
+    height: 100dvh;
+  }
+  .player {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .player-inner {
+    width: min(100%, calc((100vh - 2 * var(--pad) - 16px - var(--bar)) * 16 / 9));
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  @supports (height: 100dvh) {
+    .player-inner { width: min(100%, calc((100dvh - 2 * var(--pad) - 16px - var(--bar)) * 16 / 9)); }
+  }
+
+  /* ---------- 播放區 ---------- */
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .6);
+  }
+  .stage:fullscreen { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  .stage:-webkit-full-screen { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  .layer { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .layer.off { visibility: hidden; }
+  #ytLayer iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  video.layer { object-fit: contain; background: #000; }
+  .poster {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; opacity: .3; z-index: 1;
+  }
+  .notice {
+    position: absolute; inset: 0; z-index: 2;
+    display: flex; align-items: center; justify-content: center;
+    margin: 0; padding: 24px; text-align: center;
+    background: #000; color: var(--muted); font-size: 16px;
+  }
+  .start {
+    position: absolute; left: 50%; top: 50%; z-index: 3;
+    transform: translate(-50%, -50%);
+    display: inline-flex; align-items: center; gap: 12px;
+    height: 64px; padding: 0 32px 0 24px;
+    border: 0; border-radius: 32px;
+    background: var(--accent); color: var(--accent-ink);
+    font-size: 20px; font-weight: 600; white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
+  }
+  .start svg { width: 28px; height: 28px; }
+  .start:hover { filter: brightness(1.06); }
+
+  /* ---------- 播放區下面那一排 ---------- */
+  .bar { height: var(--bar); display: flex; align-items: center; gap: 8px; }
+  .icon {
+    flex: none; width: 44px; height: 44px;
+    display: inline-grid; place-items: center;
+    padding: 0; border: 0; border-radius: 22px;
+    background: transparent; cursor: pointer;
+  }
+  .icon:hover { background: var(--surface-2); }
+  .icon:disabled { opacity: .3; cursor: default; background: transparent; }
+  .icon svg { width: 24px; height: 24px; }
+  .icon.main { background: var(--text); color: var(--bg); }
+  .icon.main:hover { background: #fff; }
+  .now { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 0 8px; }
+  .now-pos { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .now-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- 清單 ---------- */
+  .panel {
+    min-width: 0; min-height: 0;
+    display: flex; flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-head {
+    flex: none;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 64px; padding: 8px 8px 8px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-head h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+  .btn {
+    min-height: 44px; padding: 0 16px;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface-2);
+    font-size: 15px; white-space: nowrap; cursor: pointer;
+  }
+  .btn:hover { background: var(--surface-3); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.block { width: 100%; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--accent); font-weight: 600; }
+  .btn.ghost:hover { background: var(--surface-2); }
+
+  .adder {
+    flex: none;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .add-row { display: flex; gap: 8px; margin: 0; }
+  .add-row input {
+    flex: 1; min-width: 0; height: 44px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--bg); color: var(--text); font: inherit;
+  }
+  .add-row input::placeholder { color: #75757f; }
+  .add-row input:focus { outline: none; border-color: var(--accent); }
+  .hint { margin: 0; color: var(--warn); font-size: 13px; line-height: 20px; }
+
+  .list {
+    position: relative;
+    flex: 1; min-height: 0;
+    margin: 0; padding: 8px;
+    list-style: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #3a3a44 transparent;
+  }
+  .row { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 10px; }
+  .row + .row { margin-top: 4px; }
+  .row.is-current { background: var(--surface-3); }
+  .row-main {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px; border: 0; border-radius: 10px;
+    background: transparent; text-align: left;
+  }
+  button.row-main { cursor: pointer; }
+  .row:not(.is-current) button.row-main:hover { background: var(--surface-2); }
+  .thumb {
+    position: relative; flex: none;
+    width: 112px; height: 63px;
+    border-radius: 6px; overflow: hidden;
+    background: #000;
+  }
+  .thumb img, .thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .thumb.is-file { display: grid; place-items: center; background: #1f1f27; color: var(--muted); }
+  .thumb.is-file > svg { width: 28px; height: 28px; }
+  .thumb video { opacity: 0; transition: opacity .2s; }
+  .thumb.has-frame video { opacity: 1; }
+  .now-mark {
+    position: absolute; inset: 0;
+    display: none; place-items: center;
+    background: rgba(0, 0, 0, .55); color: #fff;
+  }
+  .now-mark svg { width: 24px; height: 24px; }
+  .row.is-current .now-mark { display: grid; }
+  .row-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .row-title {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; overflow-wrap: anywhere;
+    font-size: 14px; line-height: 20px;
+  }
+  .row-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag { padding: 0 8px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 12px; line-height: 20px; }
+  .tag.warn { background: rgba(255, 120, 100, .14); color: var(--warn); }
+  .tools { flex: none; display: flex; align-items: center; padding-right: 4px; }
+  .tools .icon { width: 40px; border-radius: 10px; }
+  .tools .icon svg { width: 20px; height: 20px; }
+  .tools .btn { padding: 0 12px; background: transparent; border-color: transparent; color: var(--muted); }
+  .tools .btn:hover { background: var(--surface-2); color: var(--text); }
+  .panel.editing .thumb { width: 64px; height: 36px; border-radius: 4px; }
+  .panel.editing .thumb.is-file > svg { width: 20px; height: 20px; }
+  .panel.editing .now-mark svg { width: 16px; height: 16px; }
+
+  .panel-foot {
+    flex: none;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 16px;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .foot-row { display: flex; gap: 8px; }
+  .foot-row .btn { flex: 1; padding: 0 12px; }
+  .status {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 44px; padding: 0 4px 0 12px;
+    border-radius: 10px; background: var(--surface-3);
+    font-size: 14px; line-height: 20px;
+  }
+  .status span { min-width: 0; overflow-wrap: anywhere; padding: 12px 0; }
+  .share-url {
+    width: 100%; height: 44px; padding: 0 12px;
+    border: 1px solid var(--accent); border-radius: 10px;
+    background: var(--bg); color: var(--text); font: inherit; font-size: 13px;
+  }
+
+  /* ---------- 手機與窄視窗：上下排 ---------- */
+  @media (max-width: 860px) {
+    :root { --pad: 16px; --gap: 16px; }
+    .app { grid-template-columns: minmax(0, 1fr); align-content: start; height: auto; min-height: 100vh; min-height: 100dvh; }
+    .player {
+      position: sticky; top: 0; z-index: 5;
+      margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0;
+      padding: var(--pad) var(--pad) 8px;
+      background: var(--bg);
+    }
+    .player-inner { width: min(100%, calc((100vh - 184px) * 16 / 9)); gap: 8px; }
+    @supports (height: 100dvh) {
+      .player-inner { width: min(100%, calc((100dvh - 184px) * 16 / 9)); }
+    }
+    .bar { height: auto; flex-wrap: wrap; gap: 4px 8px; }
+    .now { order: -1; flex-basis: 100%; padding: 0 4px; gap: 8px; }
+    #muteBtn { margin-left: auto; }
+    .panel { overflow: visible; }
+    .list { flex: none; overflow: visible; }
+    .panel-foot { position: sticky; bottom: 0; border-radius: 0 0 var(--radius) var(--radius); }
+    .start { height: 56px; padding: 0 24px 0 16px; font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <main class="player">
+    <div class="player-inner">
+      <div class="stage" id="stage">
+        <div class="layer off" id="ytLayer"><div id="ytHost"></div></div>
+        <video class="layer off" id="video" playsinline preload="auto"></video>
+        <img class="poster" id="poster" alt="" hidden>
+        <p class="notice" id="notice" hidden></p>
+        <button class="start" id="startBtn" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>
+          <span>開始播放</span>
+        </button>
+      </div>
+      <div class="bar">
+        <button class="icon" id="prevBtn" type="button" aria-label="上一支" title="上一支">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="5" y="5" width="2.5" height="14" rx="1"/><path fill="currentColor" d="M19 6.2v11.6a1 1 0 0 1-1.52.85L9.2 13.4a1.6 1.6 0 0 1 0-2.8l8.28-5.25A1 1 0 0 1 19 6.2z"/></svg>
+        </button>
+        <button class="icon main" id="playBtn" type="button" aria-label="播放" title="播放"></button>
+        <button class="icon" id="nextBtn" type="button" aria-label="下一支" title="下一支">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="16.5" y="5" width="2.5" height="14" rx="1"/><path fill="currentColor" d="M5 6.2v11.6a1 1 0 0 0 1.52.85l8.28-5.25a1.6 1.6 0 0 0 0-2.8L6.52 5.35A1 1 0 0 0 5 6.2z"/></svg>
+        </button>
+        <div class="now" aria-live="polite"><span class="now-pos" id="nowPos"></span><span class="now-title" id="nowTitle"></span></div>
+        <button class="icon" id="muteBtn" type="button"></button>
+        <button class="icon" id="fsBtn" type="button"></button>
+      </div>
+    </div>
+  </main>
+
+  <aside class="panel" id="panel">
+    <header class="panel-head">
+      <h2 id="panelTitle">播放清單</h2>
+      <button class="btn" id="editBtn" type="button">修改清單</button>
+    </header>
+    <div class="adder" id="adder" hidden>
+      <form class="add-row" id="addForm" novalidate>
+        <input id="addInput" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="貼上 YouTube 或影片檔網址" aria-label="YouTube 或影片檔網址" aria-describedby="addHint">
+        <button class="btn primary" type="submit">加入</button>
+      </form>
+      <p class="hint" id="addHint" hidden></p>
+      <button class="btn block" id="pickBtn" type="button">從電腦選影片檔</button>
+      <input id="fileInput" type="file" accept="video/*" multiple hidden>
+    </div>
+    <ol class="list" id="list"></ol>
+    <footer class="panel-foot" id="foot" hidden>
+      <div class="status" id="status" role="status" hidden>
+        <span id="statusText"></span>
+        <button class="btn ghost" id="undoBtn" type="button">復原</button>
+      </div>
+      <input class="share-url" id="shareUrl" type="text" readonly aria-label="分享網址" hidden>
+      <div class="foot-row">
+        <button class="btn" id="restoreBtn" type="button">還原成原本的清單</button>
+        <button class="btn primary" id="shareBtn" type="button">分享這份清單</button>
+      </div>
+    </footer>
+  </aside>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- 常數與文字 ----------
+  const LS_LIST = 'videoLoop.list.v1';
+  const LS_TITLES = 'videoLoop.titles.v1';
+  const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+  const VIDEO_EXT = /\.(mp4|webm|m4v|mov|ogv|ogg)$/i;
+  const SKIP_DELAY = 1500;
+  const TEXT = {
+    cannotPlay: '這支不能在這裡播',
+    localOnly: '只在這台電腦',
+    allBad: '清單裡的影片都不能在這裡播',
+    empty: '清單裡還沒有影片',
+    ytFallback: 'YouTube 影片',
+    fileFallback: '影片檔',
+    badInput: '認不出這個網址。請貼 YouTube 影片網址，或 .mp4、.webm 結尾的影片檔網址。',
+    defaultsMissing: '讀不到原本的清單，清單沒有改',
+    nothingToShare: '清單裡沒有可以分享的影片',
+  };
+  const ICON = {
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="6" y="5" width="4" height="14" rx="1"/><rect fill="currentColor" x="14" y="5" width="4" height="14" rx="1"/></svg>',
+    soundOn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+    soundOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>',
+    fsEnter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
+    fsExit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>',
+    film: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="currentColor" d="M10 9.5v5l4.5-2.5z"/></svg>',
+    up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5M6 11l6-6 6 6"/></svg>',
+    down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M6 13l6 6 6-6"/></svg>',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    stage: $('stage'), ytLayer: $('ytLayer'), video: $('video'), poster: $('poster'),
+    notice: $('notice'), startBtn: $('startBtn'),
+    prevBtn: $('prevBtn'), playBtn: $('playBtn'), nextBtn: $('nextBtn'),
+    nowPos: $('nowPos'), nowTitle: $('nowTitle'), muteBtn: $('muteBtn'), fsBtn: $('fsBtn'),
+    panel: $('panel'), panelTitle: $('panelTitle'), editBtn: $('editBtn'),
+    adder: $('adder'), addForm: $('addForm'), addInput: $('addInput'), addHint: $('addHint'),
+    pickBtn: $('pickBtn'), fileInput: $('fileInput'),
+    list: $('list'), foot: $('foot'),
+    status: $('status'), statusText: $('statusText'), undoBtn: $('undoBtn'),
+    shareUrl: $('shareUrl'), restoreBtn: $('restoreBtn'), shareBtn: $('shareBtn'),
+  };
+
+  // ---------- 狀態 ----------
+  let items = [];          // { uid, type, id | src | (local, key, url), title, session? }
+  let currentUid = null;
+  let started = false;     // 按過「開始播放」
+  let wantPlaying = false;
+  let muted = false;
+  let forcedMute = false;  // 瀏覽器不讓有聲音自動播，自己先靜音
+  let halted = null;       // 自己停下來的原因（顯示在播放區）
+  let editing = false;
+  let uidSeq = 0;
+  let skipTimer = 0;
+  let stallTimer = 0;
+  let videoPlayedThisLoad = false;
+  const bad = new Set();
+  const thumbs = new Map();
+  const titles = readTitles();
+  const titleRequests = new Set();
+
+  const safe = (fn) => { try { return fn(); } catch (e) { return undefined; } };
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+  // ---------- 這台瀏覽器的儲存 ----------
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* 不能存就算了 */ } }
+
+  function readTitles() {
+    try {
+      const o = JSON.parse(lsGet(LS_TITLES) || '{}');
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch (e) { return {}; }
+  }
+  function rememberTitle(id, title) {
+    if (!title || titles[id] === title) return;
+    titles[id] = String(title).slice(0, 200);
+    const keys = Object.keys(titles);
+    if (keys.length > 300) delete titles[keys[0]];
+    lsSet(LS_TITLES, JSON.stringify(titles));
+    updateTitles();
+  }
+
+  // 從電腦選的影片檔放在 IndexedDB，重新整理後還在
+  let dbPromise = null;
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      try {
+        if (!window.indexedDB) throw new Error('no indexedDB');
+        const req = indexedDB.open('videoLoop', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('files');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+        req.onblocked = () => reject(new Error('blocked'));
+      } catch (e) { reject(e); }
+    });
+    dbPromise.catch(() => { dbPromise = null; });
+    return dbPromise;
+  }
+  async function idb(mode, fn) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('files', mode);
+      const req = fn(tx.objectStore('files'));
+      tx.oncomplete = () => resolve(req ? req.result : undefined);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  const idbPut = (key, blob) => idb('readwrite', (s) => s.put(blob, key)).then(() => true);
+  const idbGet = (key) => idb('readonly', (s) => s.get(key));
+  const idbDel = (key) => idb('readwrite', (s) => s.delete(key));
+  const idbKeys = () => idb('readonly', (s) => s.getAllKeys());
+
+  // ---------- 清單資料 ----------
+  function isSafeSrc(s) {
+    if (typeof s !== 'string') return false;
+    s = s.trim();
+    if (!s || s.startsWith('//')) return false;
+    if (/^https?:\/\//i.test(s)) return true;
+    return !/^[a-z][a-z0-9+.-]*:/i.test(s);   // 只接受 http(s) 或同一個網站裡的相對路徑
+  }
+  function cleanItem(raw, allowLocal) {
+    if (!raw || typeof raw !== 'object') return null;
+    const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 200) : '';
+    if (raw.type === 'youtube' && typeof raw.id === 'string' && YT_ID.test(raw.id)) {
+      return { type: 'youtube', id: raw.id, title };
+    }
+    if (raw.type === 'file') {
+      if (raw.local) {
+        return allowLocal && typeof raw.key === 'string' ? { type: 'file', local: true, key: raw.key, title } : null;
+      }
+      if (isSafeSrc(raw.src)) return { type: 'file', src: raw.src.trim(), title };
+    }
+    return null;
+  }
+  function parseList(obj, allowLocal) {
+    if (!obj || !Array.isArray(obj.items)) return null;
+    return obj.items.map((r) => cleanItem(r, allowLocal)).filter(Boolean);
+  }
+  const withUid = (it) => Object.assign({ uid: ++uidSeq }, it);
+
+  function toStored(it) {
+    if (it.type === 'youtube') return { type: 'youtube', id: it.id, title: it.title || '' };
+    if (it.local) return { type: 'file', local: true, key: it.key, title: it.title || '' };
+    return { type: 'file', src: it.src, title: it.title || '' };
+  }
+  function toShared(it) {
+    const o = it.type === 'youtube' ? { type: 'youtube', id: it.id } : { type: 'file', src: it.src };
+    if (it.title) o.title = it.title;
+    return o;
+  }
+
+  function b64urlEncode(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64urlDecode(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    const bin = atob(s);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  function readHashList() {
+    const m = location.hash.match(/[#&]list=([A-Za-z0-9_-]+)/);
+    if (!m) return null;
+    try {
+      const list = parseList(JSON.parse(b64urlDecode(m[1])), false);
+      return list && list.length ? list.map(withUid) : null;
+    } catch (e) { return null; }
+  }
+  function stripHash() {
+    if (/[#&]list=/.test(location.hash)) safe(() => history.replaceState(null, '', location.pathname + location.search));
+  }
+
+  async function loadDefaults() {
+    try {
+      const res = await fetch('playlist.json', { cache: 'no-cache' });
+      if (!res.ok) return null;
+      const list = parseList(await res.json(), false);
+      return list ? list.map(withUid) : null;
+    } catch (e) { return null; }
+  }
+  function readSaved() {
+    const raw = lsGet(LS_LIST);
+    if (!raw) return null;
+    try { return parseList(JSON.parse(raw), true); } catch (e) { return null; }
+  }
+  async function hydrate(list) {
+    const out = [];
+    for (const raw of list) {
+      const it = withUid(raw);
+      if (it.local) {
+        let blob = null;
+        try { blob = await idbGet(it.key); } catch (e) { blob = null; }
+        if (!blob) continue;                 // 這台電腦已經沒有這個檔
+        it.url = URL.createObjectURL(blob);
+      }
+      out.push(it);
+    }
+    return out;
+  }
+  function save() {
+    stripHash();
+    lsSet(LS_LIST, JSON.stringify({ v: 1, items: items.filter((i) => !i.session).map(toStored) }));
+  }
+  async function cleanupFiles(saved) {
+    try {
+      const keep = new Set([...(saved || []), ...items].filter((i) => i.local).map((i) => i.key));
+      const keys = await idbKeys();
+      for (const k of keys) if (!keep.has(k)) await idbDel(k);
+    } catch (e) { /* 這台瀏覽器不能存檔就略過 */ }
+  }
+
+  // ---------- 名字與縮圖 ----------
+  const srcOf = (it) => (it.local ? it.url : it.src);
+  const ytThumb = (id, size) => `https://i.ytimg.com/vi/${id}/${size}.jpg`;
+  function fileLabel(src) {
+    if (!src) return '';
+    let name = String(src).split(/[?#]/)[0].split('/').pop() || '';
+    name = safe(() => decodeURIComponent(name)) || name;
+    return name.replace(/\.[a-z0-9]{2,4}$/i, '');
+  }
+  function displayTitle(it) {
+    if (it.title) return it.title;
+    if (it.type === 'youtube') return titles[it.id] || `${TEXT.ytFallback} ${it.id}`;
+    return fileLabel(it.src) || TEXT.fileFallback;
+  }
+  function shortName(s) { return s.length > 24 ? s.slice(0, 23) + '…' : s; }
+
+  function fetchTitle(it) {
+    if (it.type !== 'youtube' || it.title || titles[it.id] || titleRequests.has(it.id)) return;
+    titleRequests.add(it.id);
+    const url = 'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + it.id);
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j && typeof j.title === 'string') rememberTitle(it.id, j.title); })
+      .catch(() => { /* 抓不到名字就用「YouTube 影片＋代號」 */ });
+  }
+
+  function thumbFor(it) {
+    let t = thumbs.get(it.uid);
+    if (t) return t;
+    t = document.createElement('span');
+    t.className = 'thumb';
+    if (it.type === 'youtube') {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.decoding = 'async';
+      img.loading = 'lazy';
+      img.src = ytThumb(it.id, 'mqdefault');
+      t.append(img);
+    } else {
+      t.classList.add('is-file');
+      t.innerHTML = ICON.film;
+      const src = srcOf(it);
+      if (src) {
+        const v = document.createElement('video');
+        v.muted = true;
+        v.preload = 'metadata';
+        v.playsInline = true;
+        v.tabIndex = -1;
+        v.setAttribute('aria-hidden', 'true');
+        v.addEventListener('loadeddata', () => t.classList.add('has-frame'), { once: true });
+        v.addEventListener('error', () => v.remove(), { once: true });
+        v.src = src.includes('#') ? src : src + '#t=0.5';
+        t.append(v);
+      }
+    }
+    const mark = document.createElement('span');
+    mark.className = 'now-mark';
+    mark.innerHTML = ICON.play;
+    t.append(mark);
+    thumbs.set(it.uid, t);
+    return t;
+  }
+
+  // ---------- 畫清單 ----------
+  function render(opts = {}) {
+    const frag = document.createDocumentFragment();
+    items.forEach((it, i) => frag.append(renderRow(it, i)));
+    el.list.replaceChildren(frag);
+    el.panel.classList.toggle('editing', editing);
+    updateNow();
+    syncIdle();
+    if (opts.focus) restoreFocus(opts.focus);
+  }
+  function renderRow(it, i) {
+    const li = document.createElement('li');
+    li.className = 'row';
+    li.dataset.uid = String(it.uid);
+    const isCur = it.uid === currentUid;
+    if (isCur) li.classList.add('is-current');
+
+    const main = document.createElement(editing ? 'div' : 'button');
+    main.className = 'row-main';
+    if (!editing) { main.type = 'button'; main.dataset.act = 'play'; }
+    if (isCur) main.setAttribute('aria-current', 'true');
+
+    const text = document.createElement('span');
+    text.className = 'row-text';
+    const title = document.createElement('span');
+    title.className = 'row-title';
+    title.textContent = displayTitle(it);
+    text.append(title);
+    const tags = [];
+    if (bad.has(it.uid)) tags.push([TEXT.cannotPlay, 'tag warn']);
+    if (it.local) tags.push([TEXT.localOnly, 'tag']);
+    if (tags.length) {
+      const box = document.createElement('span');
+      box.className = 'row-tags';
+      for (const [label, cls] of tags) {
+        const s = document.createElement('span');
+        s.className = cls;
+        s.textContent = label;
+        box.append(s);
+      }
+      text.append(box);
+    }
+    main.append(thumbFor(it), text);
+    li.append(main);
+
+    if (editing) {
+      const tools = document.createElement('span');
+      tools.className = 'tools';
+      tools.append(
+        toolButton('up', '上移', ICON.up, i === 0),
+        toolButton('down', '下移', ICON.down, i === items.length - 1),
+        toolButton('del', '刪除', null, false),
+      );
+      li.append(tools);
+    }
+    return li;
+  }
+  function toolButton(act, label, svg, disabled) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.act = act;
+    if (svg) {
+      b.className = 'icon';
+      b.innerHTML = svg;
+      b.setAttribute('aria-label', label);
+      b.title = label;
+    } else {
+      b.className = 'btn';
+      b.textContent = label;
+    }
+    b.disabled = disabled;
+    return b;
+  }
+  function restoreFocus({ uid, act, index }) {
+    let row = null;
+    if (uid != null) row = el.list.querySelector(`.row[data-uid="${uid}"]`);
+    else if (index != null) row = el.list.children[Math.min(index, el.list.children.length - 1)] || null;
+    if (!row) { if (editing) el.addInput.focus(); return; }
+    let b = row.querySelector(`[data-act="${act}"]`);
+    if (b && b.disabled) b = row.querySelector(`[data-act="${act === 'up' ? 'down' : 'up'}"]`);
+    if (b && !b.disabled) b.focus();
+  }
+  function updateTitles() {
+    for (const li of el.list.children) {
+      const it = items.find((i) => i.uid === Number(li.dataset.uid));
+      const t = li.querySelector('.row-title');
+      if (it && t) t.textContent = displayTitle(it);
+    }
+    updateNow();
+  }
+  function markCurrent() {
+    for (const li of el.list.children) {
+      const isCur = Number(li.dataset.uid) === currentUid;
+      li.classList.toggle('is-current', isCur);
+      const main = li.firstElementChild;
+      if (isCur) {
+        main.setAttribute('aria-current', 'true');
+        keepInView(li);
+      } else {
+        main.removeAttribute('aria-current');
+      }
+    }
+  }
+  function keepInView(li) {
+    const list = el.list;
+    if (list.scrollHeight <= list.clientHeight + 1) return;   // 清單沒有自己的捲軸（手機）就不動
+    const top = li.offsetTop - 8;
+    const bottom = li.offsetTop + li.offsetHeight + 8;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }
+  function updateNow() {
+    const it = currentItem() || (!started ? items[0] : null);
+    if (!it) { el.nowPos.textContent = ''; el.nowTitle.textContent = ''; return; }
+    el.nowPos.textContent = `${items.indexOf(it) + 1}／${items.length}`;
+    el.nowTitle.textContent = displayTitle(it);
+  }
+
+  // ---------- 播放區的蓋板 ----------
+  function showNotice(text) { el.notice.textContent = text; el.notice.hidden = false; }
+  function hideNotice() { el.notice.hidden = true; }
+  function hideStart() { el.startBtn.hidden = true; }
+  function needTap() {                 // 瀏覽器擋住自動播放：請人按一下
+    wantPlaying = false;
+    setPlayIcon();
+    el.startBtn.hidden = false;
+  }
+  function syncIdle() {
+    if (started) return;
+    const first = items[0];
+    el.startBtn.hidden = !first;
+    if (!first) showNotice(TEXT.empty); else hideNotice();
+    if (first && first.type === 'youtube') {
+      const src = ytThumb(first.id, 'hqdefault');
+      if (el.poster.getAttribute('src') !== src) el.poster.src = src;
+      el.poster.hidden = false;
+    } else {
+      el.poster.hidden = true;
+    }
+  }
+  function showLayer(which) {
+    el.ytLayer.classList.toggle('off', which !== 'yt');
+    el.video.classList.toggle('off', which !== 'video');
+  }
+  function setPlayIcon() {
+    el.playBtn.innerHTML = wantPlaying ? ICON.pause : ICON.play;
+    const label = wantPlaying ? '暫停' : '播放';
+    el.playBtn.setAttribute('aria-label', label);
+    el.playBtn.title = label;
+  }
+  function setMuteIcon() {
+    el.muteBtn.innerHTML = muted ? ICON.soundOff : ICON.soundOn;
+    const label = muted ? '打開聲音' : '關掉聲音';
+    el.muteBtn.setAttribute('aria-label', label);
+    el.muteBtn.title = label;
+  }
+  function setMuted(m, forced = false) {
+    muted = m;
+    forcedMute = m && forced;
+    el.video.muted = m;
+    if (ytPlayer) safe(() => (m ? ytPlayer.mute() : ytPlayer.unMute()));
+    setMuteIcon();
+  }
+
+  // ---------- 播放 ----------
+  const currentItem = () => items.find((i) => i.uid === currentUid) || null;
+  const indexOfUid = (uid) => items.findIndex((i) => i.uid === uid);
+
+  function playUid(uid, opts = {}) {
+    const it = items.find((i) => i.uid === uid);
+    if (!it) return;
+    const cleared = opts.user ? bad.delete(uid) : false;
+    clearTimeout(skipTimer);
+    clearTimeout(stallTimer);
+    started = true;
+    halted = null;
+    wantPlaying = true;
+    currentUid = uid;
+    hideStart();
+    hideNotice();
+    el.poster.hidden = true;
+    setPlayIcon();
+    if (cleared) render(); else markCurrent();
+    updateNow();
+    if (it.type === 'youtube') playYouTube(it); else playFile(it);
+  }
+
+  function step(dir) {
+    const L = items.length;
+    if (!L) { stopAll(TEXT.empty); return; }
+    let idx = indexOfUid(currentUid);
+    if (idx < 0) idx = started ? (dir > 0 ? L - 1 : 0) : 0;
+    for (let n = 1; n <= L; n++) {
+      const cand = items[(((idx + dir * n) % L) + L) % L];
+      if (!bad.has(cand.uid)) { playUid(cand.uid); return; }
+    }
+    stopAll(TEXT.allBad);
+  }
+  function findPlayableFrom(index) {
+    const L = items.length;
+    for (let n = 0; n < L; n++) {
+      const cand = items[(index + n) % L];
+      if (!bad.has(cand.uid)) return cand;
+    }
+    return null;
+  }
+
+  function stopPlayback() {
+    clearTimeout(skipTimer);
+    clearTimeout(stallTimer);
+    ytToken++;
+    safe(() => el.video.pause());
+    if (ytPlayer) safe(() => ytPlayer.stopVideo());
+    wantPlaying = false;
+    setPlayIcon();
+  }
+  function stopAll(reason) {
+    stopPlayback();
+    halted = reason;
+    currentUid = null;                     // 停下來時清單上不再標正在播
+    markCurrent();
+    hideStart();
+    showNotice(reason);
+    updateNow();
+  }
+
+  function markBad(uid) {
+    if (bad.has(uid)) return;
+    bad.add(uid);
+    render();
+    if (uid !== currentUid) return;
+    clearTimeout(stallTimer);
+    if (items.every((i) => bad.has(i.uid))) { stopAll(TEXT.allBad); return; }
+    showNotice(TEXT.cannotPlay);
+    clearTimeout(skipTimer);
+    skipTimer = setTimeout(() => { if (currentUid === uid) step(1); }, SKIP_DELAY);
+  }
+
+  function start() {
+    if (!items.length) return;
+    if (halted === TEXT.allBad) { bad.clear(); render(); }
+    const cur = currentItem();
+    const target = cur && !bad.has(cur.uid) ? cur : findPlayableFrom(0);
+    if (target) playUid(target.uid, { user: true });
+  }
+  function togglePlay() {
+    if (!items.length) return;
+    const it = currentItem();
+    if (!started || halted || !it) { start(); return; }
+    if (wantPlaying) {
+      wantPlaying = false;
+      if (it.type === 'youtube') { if (ytPlayer) safe(() => ytPlayer.pauseVideo()); } else el.video.pause();
+    } else {
+      wantPlaying = true;
+      hideStart();
+      if (it.type === 'youtube') {
+        if (ytPlayer && ytPlayedThisLoad) safe(() => ytPlayer.playVideo()); else playUid(it.uid, { user: true });
+      } else {
+        const p = el.video.play();
+        if (p) p.catch(() => {});
+      }
+    }
+    setPlayIcon();
+  }
+
+  // 影片檔
+  function playFile(it) {
+    ytToken++;
+    videoPlayedThisLoad = false;
+    if (ytPlayer) safe(() => ytPlayer.stopVideo());
+    showLayer('video');
+    const v = el.video;
+    const src = srcOf(it);
+    v.muted = muted;
+    if (v.getAttribute('src') !== src) v.src = src;
+    else safe(() => { v.currentTime = 0; });
+    tryPlayVideo(it);
+  }
+  function tryPlayVideo(it) {
+    const p = el.video.play();
+    if (!p) return;
+    p.catch((err) => {
+      if (currentUid !== it.uid || !err || err.name !== 'NotAllowedError') return;
+      if (muted) { needTap(); return; }
+      setMuted(true, true);                // 先靜音播，聲音鈕可以再打開
+      el.video.play().catch(() => { if (currentUid === it.uid) needTap(); });
+    });
+  }
+  el.video.addEventListener('ended', () => {
+    const it = currentItem();
+    if (it && it.type === 'file') step(1);
+  });
+  el.video.addEventListener('error', () => {
+    const it = currentItem();
+    if (!it || it.type !== 'file' || el.video.getAttribute('src') !== srcOf(it)) return;
+    if (videoPlayedThisLoad) { videoPlayedThisLoad = false; step(1); return; }
+    markBad(it.uid);
+  });
+  el.video.addEventListener('playing', () => { videoPlayedThisLoad = true; });
+  el.video.addEventListener('play', () => {
+    const it = currentItem();
+    if (it && it.type === 'file') { wantPlaying = true; hideStart(); setPlayIcon(); }
+  });
+  el.video.addEventListener('pause', () => {
+    const it = currentItem();
+    if (it && it.type === 'file' && !el.video.ended && el.video.getAttribute('src') === srcOf(it)) { wantPlaying = false; setPlayIcon(); }
+  });
+  el.video.addEventListener('click', togglePlay);
+
+  // YouTube（IFrame Player API）
+  let ytApiPromise = null;
+  let ytPlayerPromise = null;
+  let ytPlayer = null;
+  let ytToken = 0;
+  let ytPlayedThisLoad = false;
+
+  function loadYouTubeApi() {
+    if (ytApiPromise) return ytApiPromise;
+    ytApiPromise = new Promise((resolve, reject) => {
+      if (window.YT && window.YT.Player && window.YT.loaded) { resolve(window.YT); return; }
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (typeof prev === 'function') safe(prev);
+        resolve(window.YT);
+      };
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.async = true;
+      s.onerror = () => { s.remove(); reject(new Error('YouTube API')); };
+      document.head.append(s);
+    });
+    return ytApiPromise;
+  }
+  function ensureYT() {
+    if (ytPlayerPromise) return ytPlayerPromise;
+    ytPlayerPromise = withTimeout(loadYouTubeApi(), 15000).then((YT) => withTimeout(new Promise((resolve) => {
+      el.ytLayer.innerHTML = '<div id="ytHost"></div>';
+      const vars = { autoplay: 0, controls: 0, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1 };
+      if (/^https?:$/.test(location.protocol)) vars.origin = location.origin;
+      // eslint-disable-next-line no-new
+      new YT.Player('ytHost', {
+        width: '100%',
+        height: '100%',
+        playerVars: vars,
+        events: {
+          onReady: (e) => {
+            ytPlayer = e.target;
+            safe(() => (muted ? ytPlayer.mute() : ytPlayer.unMute()));
+            resolve(ytPlayer);
+          },
+          onStateChange: onYtState,
+          onError: onYtError,
+        },
+      });
+    }), 15000));
+    ytPlayerPromise.catch(() => { ytPlayerPromise = null; ytApiPromise = null; ytPlayer = null; });
+    return ytPlayerPromise;
+  }
+  function playYouTube(it) {
+    const token = ++ytToken;
+    ytPlayedThisLoad = false;
+    safe(() => el.video.pause());
+    showLayer('yt');
+    const go = (p) => {
+      if (token !== ytToken || currentUid !== it.uid) return;
+      try {
+        if (muted) p.mute(); else p.unMute();
+        p.loadVideoById(it.id);
+      } catch (e) { markBad(it.uid); return; }
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => ytStallCheck(it, token, 1), 6000);
+    };
+    if (ytPlayer) go(ytPlayer);
+    else ensureYT().then(go, () => { if (token === ytToken && currentUid === it.uid) markBad(it.uid); });
+  }
+  function ytStallCheck(it, token, attempt) {
+    if (token !== ytToken || currentUid !== it.uid || !wantPlaying || ytPlayedThisLoad || bad.has(it.uid)) return;
+    const st = safe(() => ytPlayer.getPlayerState());
+    if (st === 3) { stallTimer = setTimeout(() => ytStallCheck(it, token, attempt), 4000); return; }  // 還在緩衝
+    if (attempt === 1 && !muted) {
+      setMuted(true, true);                // 瀏覽器不讓有聲音自動播：先靜音播
+      safe(() => ytPlayer.playVideo());
+      stallTimer = setTimeout(() => ytStallCheck(it, token, 2), 4000);
+      return;
+    }
+    needTap();
+  }
+  function onYtState(e) {
+    const it = currentItem();
+    if (!it || it.type !== 'youtube') return;
+    const vd = safe(() => e.target.getVideoData());
+    if (vd && vd.video_id && vd.video_id !== it.id) return;
+    if (e.data === 1) {                    // 播放中
+      ytPlayedThisLoad = true;
+      clearTimeout(stallTimer);
+      wantPlaying = true;
+      hideStart();
+      setPlayIcon();
+      if (vd && vd.title && !it.title) rememberTitle(it.id, vd.title);
+    } else if (e.data === 2) {             // 暫停（在影片上按了一下）
+      if (ytPlayedThisLoad) { wantPlaying = false; setPlayIcon(); }
+    } else if (e.data === 0 && ytPlayedThisLoad) {   // 播完
+      ytPlayedThisLoad = false;
+      step(1);
+    }
+  }
+  function onYtError() {
+    const it = currentItem();
+    if (!it || it.type !== 'youtube') return;
+    if (ytPlayedThisLoad) { ytPlayedThisLoad = false; step(1); return; }   // 播到一半才出錯：換下一支，不標成不能播
+    markBad(it.uid);
+  }
+
+  // ---------- 修改清單 ----------
+  function parseYouTube(input) {
+    let s = input.trim();
+    if (YT_ID.test(s)) return s;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
+    let u;
+    try { u = new URL(s); } catch (e) { return null; }
+    const host = u.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+    let id = null;
+    if (host === 'youtu.be') {
+      id = u.pathname.split('/')[1] || null;
+    } else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const m = u.pathname.match(/^\/(?:shorts|embed|live|v|e)\/([^/?#]+)/);
+      id = m ? m[1] : u.searchParams.get('v');
+    }
+    return id && YT_ID.test(id) ? id : null;
+  }
+  function parseFileUrl(input) {
+    let s = input.trim();
+    if (!s) return null;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s) && /^[\w-]+(\.[\w-]+)+\//.test(s) && !/^[\w-]+\.(mp4|webm|m4v|mov|ogv|ogg)$/i.test(s)) {
+      s = 'https://' + s;                  // 沒寫 https:// 的網址
+    }
+    if (/^https?:\/\//i.test(s)) {
+      try {
+        const u = new URL(s);
+        return VIDEO_EXT.test(u.pathname) ? u.href : null;
+      } catch (e) { return null; }
+    }
+    if (!isSafeSrc(s)) return null;
+    return VIDEO_EXT.test(s.split(/[?#]/)[0]) ? s : null;
+  }
+  function parseInput(token) {
+    const id = parseYouTube(token);
+    if (id) return { type: 'youtube', id, title: '' };
+    const src = parseFileUrl(token);
+    if (src) return { type: 'file', src, title: '' };
+    return null;
+  }
+
+  function addItems(newOnes) {
+    if (!newOnes.length) return;
+    items.push(...newOnes);
+    save();
+    render();
+    newOnes.forEach(fetchTitle);
+    const lastRow = el.list.lastElementChild;
+    if (lastRow) safe(() => lastRow.scrollIntoView({ block: 'nearest' }));
+    if (started && halted) playUid(newOnes[0].uid);
+  }
+  function showHint(text) { el.addHint.textContent = text; el.addHint.hidden = false; el.addInput.setAttribute('aria-invalid', 'true'); }
+  function hideHint() { el.addHint.hidden = true; el.addInput.removeAttribute('aria-invalid'); }
+
+  el.addForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const tokens = el.addInput.value.split(/\s+|(?=https?:\/\/)/).filter(Boolean);
+    if (!tokens.length) { showHint(TEXT.badInput); el.addInput.focus(); return; }
+    const added = [];
+    const rejected = [];
+    for (const t of tokens) {
+      const r = parseInput(t);
+      if (r) added.push(withUid(r)); else rejected.push(t);
+    }
+    el.addInput.value = rejected.join(' ');
+    if (rejected.length) showHint(TEXT.badInput); else hideHint();
+    addItems(added);
+    el.addInput.focus();
+  });
+  el.addInput.addEventListener('input', hideHint);
+
+  el.pickBtn.addEventListener('click', () => el.fileInput.click());
+  el.fileInput.addEventListener('change', async () => {
+    const files = Array.from(el.fileInput.files || []);
+    el.fileInput.value = '';
+    const added = [];
+    for (const f of files) {
+      const key = 'f-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      let stored = false;
+      try { stored = await idbPut(key, f); } catch (e) { stored = false; }
+      const it = withUid({ type: 'file', local: true, key, title: f.name.replace(/\.[a-z0-9]{2,4}$/i, '') || TEXT.fileFallback });
+      it.url = URL.createObjectURL(f);
+      if (!stored) it.session = true;      // 存不進這台瀏覽器：這次開著時還能播
+      added.push(it);
+    }
+    addItems(added);
+  });
+
+  function move(uid, dir) {
+    const i = indexOfUid(uid);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= items.length) return;
+    [items[i], items[j]] = [items[j], items[i]];
+    save();
+    render({ focus: { uid, act: dir < 0 ? 'up' : 'down' } });
+  }
+
+  function removeItem(uid) {
+    const idx = indexOfUid(uid);
+    if (idx < 0) return;
+    const [it] = items.splice(idx, 1);
+    const wasCurrent = uid === currentUid;
+    save();
+    if (wasCurrent) {
+      currentUid = null;
+      if (started && items.length && (wantPlaying || halted)) {
+        const nxt = findPlayableFrom(idx % items.length);
+        if (nxt) playUid(nxt.uid); else stopAll(TEXT.allBad);
+      } else if (started && !items.length) {
+        stopAll(TEXT.empty);
+      } else if (started) {
+        stopPlayback();
+      }
+    }
+    render({ focus: { index: idx, act: 'del' } });
+    flash(`已刪除「${shortName(displayTitle(it))}」`, () => {
+      items.splice(Math.min(idx, items.length), 0, it);
+      save();
+      render({ focus: { uid: it.uid, act: 'del' } });
+      if (started && halted && !bad.has(it.uid)) playUid(it.uid);
+    });
+  }
+
+  async function restoreDefaults() {
+    const snapshot = items.slice();
+    const fresh = await loadDefaults();
+    if (!fresh) { flash(TEXT.defaultsMissing); return; }
+    items = fresh;
+    lsDel(LS_LIST);
+    stripHash();
+    items.forEach(fetchTitle);
+    render();
+    afterListReplaced();
+    flash('已還原成原本的清單', () => {
+      items = snapshot;
+      save();
+      render();
+      afterListReplaced();
+    });
+  }
+  function afterListReplaced() {
+    if (currentUid !== null && items.some((i) => i.uid === currentUid)) return;
+    currentUid = null;
+    if (!started) { updateNow(); return; }
+    if (!items.length) { stopAll(TEXT.empty); return; }
+    if (wantPlaying || halted) {
+      const first = findPlayableFrom(0);
+      if (first) playUid(first.uid); else stopAll(TEXT.allBad);
+    } else {
+      stopPlayback();
+      updateNow();
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+    } catch (e) { /* 換下一個方法 */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+  async function shareList() {
+    const shareable = items.filter((i) => !i.local);
+    const localCount = items.length - shareable.length;
+    el.shareUrl.hidden = true;
+    if (!shareable.length) { flash(TEXT.nothingToShare); return; }
+    const url = location.href.split('#')[0] + '#list=' + b64urlEncode(JSON.stringify({ items: shareable.map(toShared) }));
+    const copied = await copyText(url);
+    const note = localCount ? `。標著「${TEXT.localOnly}」的 ${localCount} 支不會帶過去` : '';
+    if (copied) {
+      flash('已複製網址' + note, null, localCount ? 9000 : 6000);
+    } else {
+      el.shareUrl.value = url;
+      el.shareUrl.hidden = false;
+      el.shareUrl.focus();
+      el.shareUrl.select();
+      flash('網址在下面，按 ⌘C 或 Ctrl+C 複製' + note, null, 12000);
+    }
+  }
+
+  // 修改清單下面那一行訊息（刪除、還原後可以復原）
+  let flashTimer = 0;
+  let flashUndo = null;
+  let flashMs = 0;
+  function flash(text, undo = null, ms = 6000) {
+    clearTimeout(flashTimer);
+    flashUndo = undo;
+    flashMs = ms;
+    el.statusText.textContent = text;
+    el.undoBtn.hidden = !undo;
+    el.status.hidden = false;
+    flashTimer = setTimeout(hideFlash, ms);
+  }
+  function hideFlash() { clearTimeout(flashTimer); el.status.hidden = true; flashUndo = null; }
+  el.status.addEventListener('mouseenter', () => clearTimeout(flashTimer));
+  el.status.addEventListener('mouseleave', () => { if (!el.status.hidden) flashTimer = setTimeout(hideFlash, Math.min(flashMs, 3000)); });
+  el.undoBtn.addEventListener('click', () => { const f = flashUndo; hideFlash(); if (f) f(); });
+
+  function setEditing(on) {
+    editing = on;
+    el.panelTitle.textContent = on ? '修改清單' : '播放清單';
+    el.editBtn.textContent = on ? '完成' : '修改清單';
+    el.adder.hidden = !on;
+    el.foot.hidden = !on;
+    el.shareUrl.hidden = true;
+    hideHint();
+    if (!on) hideFlash();
+    render();
+    if (on && window.matchMedia('(pointer: fine)').matches) el.addInput.focus();
+  }
+
+  // ---------- 按鈕 ----------
+  el.startBtn.addEventListener('click', () => {
+    if (forcedMute) setMuted(false);
+    const it = currentItem();
+    if (started && it && !halted) playUid(it.uid, { user: true }); else start();
+  });
+  el.playBtn.addEventListener('click', togglePlay);
+  el.prevBtn.addEventListener('click', () => step(-1));
+  el.nextBtn.addEventListener('click', () => step(1));
+  el.muteBtn.addEventListener('click', () => setMuted(!muted));
+  el.editBtn.addEventListener('click', () => setEditing(!editing));
+  el.restoreBtn.addEventListener('click', restoreDefaults);
+  el.shareBtn.addEventListener('click', shareList);
+  el.list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || !el.list.contains(b)) return;
+    const uid = Number(b.closest('.row').dataset.uid);
+    const act = b.dataset.act;
+    if (act === 'play') playUid(uid, { user: true });
+    else if (act === 'up') move(uid, -1);
+    else if (act === 'down') move(uid, 1);
+    else if (act === 'del') removeItem(uid);
+  });
+
+  const fsEnabled = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  function setFsIcon() {
+    const on = !!fsElement();
+    el.fsBtn.innerHTML = on ? ICON.fsExit : ICON.fsEnter;
+    const label = on ? '離開全螢幕' : '全螢幕';
+    el.fsBtn.setAttribute('aria-label', label);
+    el.fsBtn.title = label;
+  }
+  el.fsBtn.hidden = !fsEnabled;
+  el.fsBtn.addEventListener('click', () => {
+    if (fsElement()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) safe(() => Promise.resolve(exit.call(document)).catch(() => {}));
+    } else {
+      const req = el.stage.requestFullscreen || el.stage.webkitRequestFullscreen;
+      if (req) safe(() => Promise.resolve(req.call(el.stage)).catch(() => {}));
+    }
+  });
+  document.addEventListener('fullscreenchange', setFsIcon);
+  document.addEventListener('webkitfullscreenchange', setFsIcon);
+
+  window.addEventListener('hashchange', () => {
+    const list = readHashList();
+    if (!list) return;
+    items = list;
+    bad.clear();
+    items.forEach(fetchTitle);
+    render();
+    afterListReplaced();
+  });
+
+  // ---------- 開始 ----------
+  async function init() {
+    setPlayIcon();
+    setMuteIcon();
+    setFsIcon();
+    el.poster.addEventListener('error', () => { el.poster.hidden = true; });
+
+    const fromHash = readHashList();
+    const saved = readSaved();
+    if (fromHash) items = fromHash;                 // 1. 別人分享的網址
+    else if (saved) items = await hydrate(saved);   // 2. 這台瀏覽器改過的清單
+    else items = (await loadDefaults()) || [];      // 3. playlist.json
+
+    render();
+    items.forEach(fetchTitle);
+    if (items.some((i) => i.type === 'youtube')) ensureYT().catch(() => {});
+    cleanupFiles(saved);
+  }
+  init();
+})();
+</script>
+</body>
+</html>
