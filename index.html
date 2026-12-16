@@ -952,7 +952,8 @@
     if (ytPlayerPromise) return ytPlayerPromise;
     ytPlayerPromise = withTimeout(loadYouTubeApi(), 15000).then((YT) => withTimeout(new Promise((resolve) => {
       el.ytLayer.innerHTML = '<div id="ytHost"></div>';
-      const vars = { autoplay: 0, controls: 0, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1 };
+      // vq＝跟 YouTube 要最高畫質（YouTube 不保證照做，實際畫質它會看網速和播放器大小決定）
+      const vars = { autoplay: 0, controls: 0, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, vq: 'highres' };
       if (/^https?:$/.test(location.protocol)) vars.origin = location.origin;
       // eslint-disable-next-line no-new
       new YT.Player('ytHost', {
@@ -982,7 +983,7 @@
       if (token !== ytToken || currentUid !== it.uid) return;
       try {
         if (muted) p.mute(); else p.unMute();
-        p.loadVideoById(it.id);
+        p.loadVideoById({ videoId: it.id, suggestedQuality: 'highres' });
       } catch (e) { markBad(it.uid); return; }
       clearTimeout(stallTimer);
       stallTimer = setTimeout(() => ytStallCheck(it, token, 1), 6000);
@@ -1008,6 +1009,7 @@
     const vd = safe(() => e.target.getVideoData());
     if (vd && vd.video_id && vd.video_id !== it.id) return;
     if (e.data === 1) {                    // 播放中
+      safe(() => e.target.setPlaybackQuality('highres'));   // 每支開始播都再跟 YouTube 要一次最高畫質
       ytPlayedThisLoad = true;
       clearTimeout(stallTimer);
       wantPlaying = true;
