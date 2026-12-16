@@ -1,8 +1,39 @@
 {
   "items": [
-    { "type": "youtube", "id": "nnsSUqgkDwU", "title": "範例：Google 廣告 Parisian Love" },
-    { "type": "youtube", "id": "nCgQDjiotG0", "title": "範例：Chrome 速度測試" },
-    { "type": "file", "src": "videos/sample.mp4", "title": "範例：影片檔" },
-    { "type": "youtube", "id": "fq4N0hgOWzU", "title": "範例：Flutter 介紹" }
+    {
+      "type": "youtube",
+      "id": "02fUqA-SogU",
+      "title": ""
+    },
+    {
+      "type": "youtube",
+      "id": "dFgY-ux_o84",
+      "title": ""
+    },
+    {
+      "type": "youtube",
+      "id": "TMObAj1t_TM",
+      "title": ""
+    },
+    {
+      "type": "youtube",
+      "id": "O7ozywxHzu0",
+      "title": ""
+    },
+    {
+      "type": "youtube",
+      "id": "KQ4jg9-c6dw",
+      "title": ""
+    },
+    {
+      "type": "youtube",
+      "id": "-hatl4fckRA",
+      "title": ""
+    },
+    {
+      "type": "youtube",
+      "id": "PYqKxXCYFy0",
+      "title": ""
+    }
   ]
 }
