@@ -513,18 +513,27 @@
     if (/[#&]list=/.test(location.hash)) safe(() => history.replaceState(null, '', location.pathname + location.search));
   }
 
+  // 預設清單的指紋：放清單的人換了 playlist.json，指紋就變；這台瀏覽器改過的清單是照舊的那份改的，就不再拿出來用（換成新的那份）
+  let defaultsSig = '';
+  function sigOf(text) { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0; return h.toString(36); }
   async function loadDefaults() {
     try {
       const res = await fetch('playlist.json', { cache: 'no-cache' });
       if (!res.ok) return null;
-      const list = parseList(await res.json(), false);
+      const text = await res.text();
+      defaultsSig = sigOf(text);
+      const list = parseList(JSON.parse(text), false);
       return list ? list.map(withUid) : null;
     } catch (e) { return null; }
   }
   function readSaved() {
     const raw = lsGet(LS_LIST);
     if (!raw) return null;
-    try { return parseList(JSON.parse(raw), true); } catch (e) { return null; }
+    try {
+      const obj = JSON.parse(raw);
+      if (!obj || !obj.base || obj.base !== defaultsSig) return null;   // 預設清單換過了：用新的那份
+      return parseList(obj, true);
+    } catch (e) { return null; }
   }
   async function hydrate(list) {
     const out = [];
@@ -542,7 +551,7 @@
   }
   function save() {
     stripHash();
-    lsSet(LS_LIST, JSON.stringify({ v: 1, items: items.filter((i) => !i.session).map(toStored) }));
+    lsSet(LS_LIST, JSON.stringify({ v: 1, base: defaultsSig, items: items.filter((i) => !i.session).map(toStored) }));
   }
   async function cleanupFiles(saved) {
     try {
@@ -1313,11 +1322,12 @@
     setFsIcon();
     el.poster.addEventListener('error', () => { el.poster.hidden = true; });
 
+    const defaults = await loadDefaults();          // 先讀預設清單，才知道它有沒有換過
     const fromHash = readHashList();
     const saved = readSaved();
     if (fromHash) items = fromHash;                 // 1. 別人分享的網址
-    else if (saved) items = await hydrate(saved);   // 2. 這台瀏覽器改過的清單
-    else items = (await loadDefaults()) || [];      // 3. playlist.json
+    else if (saved) items = await hydrate(saved);   // 2. 這台瀏覽器照現在這份預設清單改過的
+    else items = defaults || [];                    // 3. playlist.json
 
     render();
     items.forEach(fetchTitle);
