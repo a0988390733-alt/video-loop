@@ -34,6 +34,11 @@
       "type": "youtube",
       "id": "PYqKxXCYFy0",
       "title": "AMC Brisbane Study Trip in 2027"
+    },
+    {
+      "type": "file",
+      "src": "videos/student-life.mp4",
+      "title": "學生生活"
     }
   ]
 }
